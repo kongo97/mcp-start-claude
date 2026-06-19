@@ -1,0 +1,36 @@
+# Reverse proxy HTTPS davanti al server MCP.
+#
+# IMPORTANTE: il server MCP NON è containerizzato. Deve restare sull'HOST per
+# poter aprire i terminali (wt.exe / gnome-terminal): un container non ha accesso
+# al display né alla WSL interop. Qui Docker esegue solo Caddy, che termina il
+# TLS e inoltra al server MCP in ascolto sull'host.
+#
+# Avvio:
+#   1) sull'host:  npm start            (server MCP, deve ascoltare su 0.0.0.0)
+#   2) docker compose up -d             (proxy HTTPS su :8443)
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: mcp-start-claude-proxy
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-8443}:8443"
+    # Permette al container di raggiungere il server MCP sull'host. Funziona sia
+    # su Linux nativo sia su Docker Desktop/WSL.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # CA interna + certificati (persistenti tra i riavvii)
+      - caddy_config:/config
+    environment:
+      # Scheme https + hostname/IP con cui ti connetti davvero, così il
+      # certificato self-signed combacia. Es: https://192.168.1.50:8443
+      MCP_SITE_ADDRESS: ${MCP_SITE_ADDRESS:-https://localhost:8443}
+      # Server MCP sull'host raggiunto via host-gateway.
+      MCP_UPSTREAM: ${MCP_UPSTREAM:-host.docker.internal:3939}
+
+volumes:
+  caddy_data:
+  caddy_config:

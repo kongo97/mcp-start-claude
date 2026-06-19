@@ -139,6 +139,56 @@ Procedura:
 > aprono sul tuo schermo. (Verifica veloce della sessione: lancia `wt.exe` dal
 > terminale; se si apre una finestra, è quella giusta per `npm start`.)
 
+## HTTPS con Docker Compose
+
+Per connettere Claude Desktop e **mobile** serve HTTPS. Il server MCP **non** è
+containerizzato (deve restare sull'host per aprire i terminali); Docker esegue
+solo un reverse proxy **Caddy** che termina il TLS e inoltra al server.
+
+```
+[client HTTPS] → Caddy (container, :8443, TLS) → server MCP (host, :3939)
+```
+
+### Avvio
+
+1. Il server deve ascoltare su `0.0.0.0` (in `.env`: `HOST=0.0.0.0`) così il
+   proxy lo raggiunge. Poi avvialo sull'host: `npm start`.
+2. Imposta `MCP_SITE_ADDRESS` con l'hostname/IP reale dei client (per il cert),
+   es. nel `.env`: `MCP_SITE_ADDRESS=https://192.168.1.50:8443`.
+3. Avvia il proxy: `docker compose up -d`. Endpoint: `https://<host>:8443/mcp`.
+
+### Far fidare il certificato self-signed (Linux)
+
+Caddy usa una CA interna. Sul PC Linux esegui lo script incluso, che la installa
+sia nel trust store di sistema sia nel **NSS DB** dell'utente (necessario per
+Claude Desktop, che è Electron/Chromium e non usa `/etc/ssl/certs`):
+
+```bash
+./install_certificate.sh     # NON con sudo; chiede sudo dove serve
+```
+
+Lo script estrae la root dal container, la installa, e copre anche Chrome/Firefox.
+Poi **riavvia browser e Claude Desktop**.
+
+Connessione da **Claude Desktop**: Impostazioni → Connettori → "Aggiungi
+connettore personalizzato" → URL `https://<host>:8443/mcp` (OAuth vuoto).
+`<host>` deve combaciare con `MCP_SITE_ADDRESS` (es. `localhost` o l'IP/hostname
+LAN). In alternativa, per il solo uso locale, resta valido il bridge `mcp-remote`
+nel config file (vedi sezione precedente).
+
+> Per rimuovere la CA: `sudo rm /usr/local/share/ca-certificates/caddy-mcp-start-claude.crt && sudo update-ca-certificates --fresh`
+> e `certutil -d sql:$HOME/.pki/nssdb -D -n caddy-mcp-start-claude`.
+
+### ⚠️ Sicurezza
+
+- Il server MCP **non ha autenticazione**: chiunque raggiunga l'endpoint può far
+  aprire terminali (entro `BASE_DIR`). Esponilo solo su LAN/VPN fidata.
+- Con `HOST=0.0.0.0` la porta `3939` è in chiaro sulla LAN: limitala con un
+  firewall (consentita solo a localhost e alla rete Docker), oppure su Linux
+  nativo usa `network_mode: host` nel compose così il server resta su `127.0.0.1`.
+- **Consigliato** aggiungere autenticazione nel `Caddyfile` prima di esporre,
+  es. `basic_auth` o un token, configurando di conseguenza il client.
+
 ## Note tecniche
 
 - Ogni connessione SSE crea un'istanza isolata del server MCP, indicizzata per `sessionId`.

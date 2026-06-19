@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.log
 .env
+# CA interna di Caddy esportata per i dispositivi
+caddy-root-ca.crt

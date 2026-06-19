@@ -1,0 +1,18 @@
+{
+	# Log su stdout (visibile con: docker compose logs -f caddy)
+	log {
+		output stdout
+	}
+}
+
+# Indirizzo HTTPS. DEVE includere hostname/IP (e scheme https) usato dai client,
+# altrimenti Caddy servirebbe in HTTP. Es: https://192.168.1.50:8443
+{$MCP_SITE_ADDRESS:https://localhost:8443} {
+	# Certificato self-signed dalla CA interna di Caddy (scenario LAN/VPN).
+	# La CA va installata sui dispositivi (vedi README) per evitare warning.
+	tls internal
+
+	# Inoltra al server MCP sull'host. Caddy gestisce in automatico lo streaming
+	# (SSE / Streamable HTTP) senza buffering.
+	reverse_proxy {$MCP_UPSTREAM:127.0.0.1:3939}
+}
