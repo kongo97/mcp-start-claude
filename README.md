@@ -139,55 +139,60 @@ Procedura:
 > aprono sul tuo schermo. (Verifica veloce della sessione: lancia `wt.exe` dal
 > terminale; se si apre una finestra, è quella giusta per `npm start`.)
 
-## HTTPS con Docker Compose
+## Accesso da mobile: Cloudflare Tunnel + Access
 
-Per connettere Claude Desktop e **mobile** serve HTTPS. Il server MCP **non** è
-containerizzato (deve restare sull'host per aprire i terminali); Docker esegue
-solo un reverse proxy **Caddy** che termina il TLS e inoltra al server.
+I connettori di Claude (web e **mobile**) vengono raggiunti dal **cloud di
+Anthropic**, non dal tuo dispositivo: serve quindi un endpoint **pubblico** con
+**certificato valido** (una VPN privata non basta). Si ottiene con un Cloudflare
+Tunnel, e l'autenticazione la gestisce **Cloudflare Access** (nessun codice OAuth
+da scrivere lato server).
 
 ```
-[client HTTPS] → Caddy (container, :8443, TLS) → server MCP (host, :3939)
+[Cloud Anthropic] → https://mcp.pawsolutions.it  (TLS valido, Cloudflare)
+   → Cloudflare Access (gate OAuth: passa solo chi rispetta la policy)
+   → Cloudflare Tunnel (cloudflared, connessione in uscita: nessuna porta aperta)
+   → http://localhost:3939/mcp  (server MCP locale) → apre il terminale
 ```
+
+### Setup (una tantum, dashboard Cloudflare Zero Trust)
+
+1. **Networks → Tunnels → Create a tunnel** (tipo *Cloudflared*). Copia il
+   **token** e mettilo in `.env` come `TUNNEL_TOKEN=...`.
+2. Nel tunnel, **Public Hostname**: `mcp.pawsolutions.it` → **Service**
+   `http://localhost:3939`. (Il record DNS viene creato da Cloudflare.)
+3. **Access → Applications → Add → Self-hosted**, dominio `mcp.pawsolutions.it`.
+   Aggiungi una **policy** che consenta solo la tua identità (es. *Emails* = la
+   tua email; metodo di login Google/GitHub/OTP). Access gestirà l'intero flusso
+   OAuth per il client MCP.
 
 ### Avvio
 
-1. Il server deve ascoltare su `0.0.0.0` (in `.env`: `HOST=0.0.0.0`) così il
-   proxy lo raggiunge. Poi avvialo sull'host: `npm start`.
-2. Imposta `MCP_SITE_ADDRESS` con l'hostname/IP reale dei client (per il cert),
-   es. nel `.env`: `MCP_SITE_ADDRESS=https://192.168.1.50:8443`.
-3. Avvia il proxy: `docker compose up -d`. Endpoint: `https://<host>:8443/mcp`.
-
-### Far fidare il certificato self-signed (Linux)
-
-Caddy usa una CA interna. Sul PC Linux esegui lo script incluso, che la installa
-sia nel trust store di sistema sia nel **NSS DB** dell'utente (necessario per
-Claude Desktop, che è Electron/Chromium e non usa `/etc/ssl/certs`):
-
 ```bash
-./install_certificate.sh     # NON con sudo; chiede sudo dove serve
+npm start            # server MCP sull'host (HOST=0.0.0.0)
+docker compose up -d # avvia il tunnel cloudflared
 ```
 
-Lo script estrae la root dal container, la installa, e copre anche Chrome/Firefox.
-Poi **riavvia browser e Claude Desktop**.
+### Aggiungere il connettore (Claude Desktop / mobile)
 
-Connessione da **Claude Desktop**: Impostazioni → Connettori → "Aggiungi
-connettore personalizzato" → URL `https://<host>:8443/mcp` (OAuth vuoto).
-`<host>` deve combaciare con `MCP_SITE_ADDRESS` (es. `localhost` o l'IP/hostname
-LAN). In alternativa, per il solo uso locale, resta valido il bridge `mcp-remote`
-nel config file (vedi sezione precedente).
-
-> Per rimuovere la CA: `sudo rm /usr/local/share/ca-certificates/caddy-mcp-start-claude.crt && sudo update-ca-certificates --fresh`
-> e `certutil -d sql:$HOME/.pki/nssdb -D -n caddy-mcp-start-claude`.
+Connettori → "Aggiungi connettore personalizzato" → URL
+`https://mcp.pawsolutions.it/mcp`, **campi OAuth vuoti**. Claude aprirà un login
+Cloudflare nel browser: autenticati una volta → Access rilascia i token → solo la
+tua identità potrà usare il server.
 
 ### ⚠️ Sicurezza
 
-- Il server MCP **non ha autenticazione**: chiunque raggiunga l'endpoint può far
-  aprire terminali (entro `BASE_DIR`). Esponilo solo su LAN/VPN fidata.
-- Con `HOST=0.0.0.0` la porta `3939` è in chiaro sulla LAN: limitala con un
-  firewall (consentita solo a localhost e alla rete Docker), oppure su Linux
-  nativo usa `network_mode: host` nel compose così il server resta su `127.0.0.1`.
-- **Consigliato** aggiungere autenticazione nel `Caddyfile` prima di esporre,
-  es. `basic_auth` o un token, configurando di conseguenza il client.
+- Il server MCP **non ha autenticazione propria**: l'autenticazione è demandata a
+  **Cloudflare Access**. Senza una policy Access corretta, l'URL pubblico esporrebbe
+  un launcher di terminali a chiunque — la policy è **obbligatoria**.
+- Difesa in profondità (opzionale): il server può validare l'header
+  `Cf-Access-Jwt-Assertion` iniettato da Access.
+- `HOST=0.0.0.0` espone la `3939` in chiaro sulla LAN (per il bridge Desktop e per
+  cloudflared): se non ti serve l'accesso LAN, limitala con un firewall.
+
+> La vecchia variante con Caddy + certificato self-signed (`Caddyfile`,
+> `install_certificate.sh`) **non** funziona con i connettori remoti (cert non
+> pubblico) ed è superata da questo setup. I file restano nel repo solo come
+> riferimento per un eventuale client che giri sullo stesso host.
 
 ## Note tecniche
 
