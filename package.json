@@ -1,0 +1,30 @@
+{
+  "name": "mcp-start-claude",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server (SSE) che avvia Claude Code in una cartella di progetto specifica.",
+  "bin": {
+    "mcp-start-claude": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsc --watch & node --watch dist/index.js",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^20.19.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
